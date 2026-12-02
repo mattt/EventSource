@@ -599,6 +599,49 @@ struct ParserTests {
             #expect(await parser.getReconnectionTime() == 7000)
         }
 
+        @Test("Retry accepts zero", arguments: ["0", "000"])
+        func retryWithZeroValue(_ value: String) async {
+            let parser = EventSource.Parser()
+            let stream = "retry: 7000\n\nretry: \(value)\ndata: test\n\n"
+            for byte in stream.utf8 {
+                await parser.consume(byte)
+            }
+
+            #expect(await parser.getReconnectionTime() == 0)
+            let event = await parser.getNextEvent()
+            #expect(event?.retry == 0)
+            #expect(event?.data == "test")
+        }
+
+        @Test("Retry accepts leading zeroes")
+        func retryWithLeadingZeroes() async {
+            let parser = EventSource.Parser()
+            for byte in "retry: 00100\ndata: test\n\n".utf8 {
+                await parser.consume(byte)
+            }
+
+            #expect(await parser.getReconnectionTime() == 100)
+            let event = await parser.getNextEvent()
+            #expect(event?.retry == 100)
+        }
+
+        @Test(
+            "Retry ignores values other than ASCII digits",
+            arguments: ["+100", "-100", "+0", "-0", "١٠٠", "１００", " 100", "100 "]
+        )
+        func retryWithInvalidDigits(_ value: String) async {
+            let parser = EventSource.Parser()
+            let stream = "retry: 7000\n\nretry: \(value)\ndata: test\n\n"
+            for byte in stream.utf8 {
+                await parser.consume(byte)
+            }
+
+            #expect(await parser.getReconnectionTime() == 7000)
+            let event = await parser.getNextEvent()
+            #expect(event?.retry == nil)
+            #expect(event?.data == "test")
+        }
+
         @Test("Retry with non-numeric value")
         func retryWithNonNumericValue() async {
             let stream = "retry: 7000L\ndata: test\n\n"

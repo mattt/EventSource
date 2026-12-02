@@ -264,7 +264,9 @@ public actor EventSource {
                 }
                 seenFields.insert("id")
             case "retry":
-                if let milliseconds = Int(fieldValue), milliseconds > 0 {
+                if fieldValue.utf8.allSatisfy({ (0x30...0x39).contains($0) }),
+                    let milliseconds = Int(fieldValue)
+                {
                     reconnectionTime = milliseconds
                     currentRetry = milliseconds
                 }
