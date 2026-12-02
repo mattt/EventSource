@@ -543,7 +543,9 @@ public actor EventSource {
                     // wait for the reconnection delay before retrying.
                     if !isFirstAttempt {
                         let delay = await parser.getReconnectionTime()  // in milliseconds
-                        try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000)
+                        try await Task.sleep(
+                            nanoseconds: reconnectionDelayNanoseconds(milliseconds: delay)
+                        )
                     }
 
                     isFirstAttempt = false
@@ -752,6 +754,19 @@ public actor EventSource {
             }
         }
     #endif
+}
+
+/// Converts a reconnection time in milliseconds to nanoseconds for `Task.sleep(nanoseconds:)`.
+///
+/// The server sets the reconnection time with the `retry` field,
+/// which can be any value up to `Int.max`.
+/// Values too large to express in nanoseconds saturate at `UInt64.max`
+/// instead of overflowing.
+/// Negative values become zero.
+func reconnectionDelayNanoseconds(milliseconds: Int) -> UInt64 {
+    let (nanoseconds, overflow) = UInt64(max(milliseconds, 0))
+        .multipliedReportingOverflow(by: 1_000_000)
+    return overflow ? .max : nanoseconds
 }
 
 /// A type alias for `EventSource.Event`.
