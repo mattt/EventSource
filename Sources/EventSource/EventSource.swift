@@ -543,7 +543,7 @@ public actor EventSource {
                     // wait for the reconnection delay before retrying.
                     if !isFirstAttempt {
                         let delay = await parser.getReconnectionTime()  // in milliseconds
-                        try await Task.sleep(
+                        try await sleepInSteps(
                             nanoseconds: reconnectionDelayNanoseconds(milliseconds: delay)
                         )
                     }
@@ -767,6 +767,43 @@ func reconnectionDelayNanoseconds(milliseconds: Int) -> UInt64 {
     let (nanoseconds, overflow) = UInt64(max(milliseconds, 0))
         .multipliedReportingOverflow(by: 1_000_000)
     return overflow ? .max : nanoseconds
+}
+
+/// The longest wait, in nanoseconds, for one call to `Task.sleep(nanoseconds:)`.
+///
+/// In Swift 6.1 and earlier runtimes,
+/// `Task.sleep(nanoseconds:)` passes the duration to `dispatch_time`
+/// as a signed 64-bit value.
+/// A duration of 2^63 nanoseconds or more becomes negative,
+/// so the sleep returns at once.
+/// One hour is far below that limit on every runtime.
+let maximumSleepStepNanoseconds: UInt64 = 3_600 * 1_000_000_000
+
+/// Waits for the given number of nanoseconds,
+/// in steps of at most `maximumStep` nanoseconds.
+///
+/// Each step is one call to `sleep`,
+/// so a cancelled task stops waiting at once.
+/// A duration of zero calls `sleep` once with zero,
+/// which checks for cancellation without waiting.
+///
+/// - Parameters:
+///   - duration: The total time to wait, in nanoseconds.
+///   - maximumStep: The longest wait for one call to `sleep`. Must be greater than zero.
+///   - sleep: The function that waits for one step.
+///            Defaults to `Task.sleep(nanoseconds:)`.
+func sleepInSteps(
+    nanoseconds duration: UInt64,
+    maximumStep: UInt64 = maximumSleepStepNanoseconds,
+    sleep: (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+) async throws {
+    precondition(maximumStep > 0, "maximumStep must be greater than zero")
+    var remaining = duration
+    repeat {
+        let step = min(remaining, maximumStep)
+        try await sleep(step)
+        remaining -= step
+    } while remaining > 0
 }
 
 /// A type alias for `EventSource.Event`.
