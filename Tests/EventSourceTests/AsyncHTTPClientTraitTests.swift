@@ -34,6 +34,12 @@
             }
         }
 
+        @Test("The largest resource timeout gives no deadline")
+        func largestResourceTimeoutHasNoDeadline() {
+            let timeout = TimeAmount.nanoseconds(resourceTimeoutNanoseconds(seconds: .infinity))
+            #expect(NIODeadline.now() + timeout == .distantFuture)
+        }
+
         @Test("Falls back for retryable URL errors")
         func fallbackForRetryableURLError() {
             let shouldFallback = EventSourceFallbackPolicy.shouldFallback(
