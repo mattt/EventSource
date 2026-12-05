@@ -727,11 +727,13 @@ public actor EventSource {
                     parser: Parser
                 ) async throws {
                     let backend = AsyncHTTPClientBackend()
-                    let timeoutSeconds = max(1.0, session.configuration.timeoutIntervalForResource)
-                    let timeoutNanos = Int64(min(timeoutSeconds * 1_000_000_000, Double(Int64.max)))
                     let (response, byteStream) = try await backend.execute(
                         currentRequest,
-                        timeout: .nanoseconds(timeoutNanos)
+                        timeout: .nanoseconds(
+                            resourceTimeoutNanoseconds(
+                                seconds: session.configuration.timeoutIntervalForResource
+                            )
+                        )
                     )
                     try validateHTTPResponse(response)
                     readyState = .open
@@ -804,6 +806,24 @@ func sleepInSteps(
         try await sleep(step)
         remaining -= step
     } while remaining > 0
+}
+
+/// Converts a resource timeout in seconds to nanoseconds
+/// for the AsyncHTTPClient transport.
+///
+/// The value comes from `URLSessionConfiguration.timeoutIntervalForResource`.
+/// Values less than one second, and NaN, become one second.
+/// Values of 2^63 nanoseconds or more, including infinity,
+/// saturate at `Int64.max`.
+/// AsyncHTTPClient adds the timeout to the current time,
+/// and SwiftNIO caps a sum that overflows at `NIODeadline.distantFuture`,
+/// so the request has no deadline.
+func resourceTimeoutNanoseconds(seconds: TimeInterval) -> Int64 {
+    // `max(1, .nan)` returns 1.
+    let nanoseconds = max(1, seconds) * 1_000_000_000
+    // `Double(Int64.max)` rounds up to 2^63, which `Int64` cannot hold.
+    guard nanoseconds < 0x1p63 else { return .max }
+    return Int64(nanoseconds)
 }
 
 /// A type alias for `EventSource.Event`.
