@@ -138,8 +138,9 @@ import Testing
                     }
                 }
 
-                // Wait for completion or timeout
-                try await Task.sleep(for: .seconds(2))
+                try await waitUntil("the final chunk arrives") {
+                    await responseState.isCompleted()
+                }
                 await eventSource.close()
 
                 // Verify the final result
@@ -297,8 +298,19 @@ import Testing
                     }
                 }
 
-                // Wait for a bit to allow for connection, error, and reconnection
-                try await Task.sleep(for: .milliseconds(500))
+                // The first connection delivers an event and ends, which reports an error.
+                // The second connection carries Last-Event-ID and fails with status 500,
+                // which closes the EventSource. The handlers record in separate tasks,
+                // so wait for every record before checking.
+                try await waitUntil("the connection, error, and reconnection are recorded") {
+                    let connectionCount = await counter.getCount()
+                    let lastEventID = await counter.getLastEventID()
+                    let openCount = await tracker.getOpenCount()
+                    let errorCount = await tracker.getErrorCount()
+                    let eventCount = await tracker.getEventCount()
+                    return connectionCount >= 2 && lastEventID != nil && openCount >= 1
+                        && errorCount >= 1 && eventCount >= 1
+                }
 
                 // Check the results
                 let connectionCount = await counter.getCount()
@@ -398,12 +410,16 @@ import Testing
                     await tracker.incrementErrorCount()
                 }
 
-                for _ in 0..<100 where await tracker.getErrorCount() == 0 {
-                    try await Task.sleep(for: .milliseconds(20))
+                try await waitUntil("the end of the stream is reported") {
+                    await tracker.getErrorCount() > 0
                 }
                 #expect(await tracker.getErrorCount() == 1)
 
-                // Give the connection loop time to reach the sleep.
+                // This sleep checks that something does not happen:
+                // no outcome shows that the connection loop is waiting,
+                // so give the loop time to reach the reconnection sleep,
+                // then check that it made no second connection.
+                // A slow run makes this check weaker, but it cannot make it fail by chance.
                 try await Task.sleep(for: .milliseconds(200))
 
                 let events = await tracker.getEvents()
@@ -466,8 +482,9 @@ import Testing
                     }
                 }
 
-                // Wait for the error
-                try await Task.sleep(for: .milliseconds(100))
+                try await waitUntil("the content type error is reported") {
+                    await errorTracker.getError() != nil
+                }
 
                 // Verify we got an invalid content type error
                 let receivedError = await errorTracker.getError()
